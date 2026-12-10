@@ -1,0 +1,65 @@
+name: 巨量素材日报 · 每日 09:00（北京）
+
+# 每天把巨量引擎工作台「近7天素材数据」做成日报，发到飞书群「测试群组」。
+# 跑在 GitHub 云服务器上，本机关机不影响。
+# GitHub 的 schedule 是尽力而为，实测可能延迟，所以配了 12:00 兜底 + 脚本内按日去重。
+
+on:
+  schedule:
+    - cron: "0 1 * * *"   # UTC 01:00 = 北京 09:00
+    - cron: "0 4 * * *"   # UTC 04:00 = 北京 12:00（兜底，已推送则自动跳过）
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "强制重发（忽略当日去重）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: oe-daily-report
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖与中文字体
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk tzdata >/dev/null 2>&1 || true
+          python -m pip install -q --upgrade pip
+          python -m pip install -q matplotlib openpyxl pynacl
+
+      - name: 生成日报并推送飞书
+        env:
+          OE_APP_ID: ${{ secrets.OE_APP_ID }}
+          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
+          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+          FORCE_PUSH: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
+        run: python oe-report/run.py
+
+      - name: 上传日报产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oe-daily-report-${{ github.run_id }}
+          path: oe-report/out/
+          retention-days: 30
+          if-no-files-found: ignore
