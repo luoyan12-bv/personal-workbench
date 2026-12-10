@@ -84,9 +84,12 @@ def get_var(name):
 
 
 def set_var(name, value):
-    ok = gh_api("PATCH", "/repos/%s/actions/variables/%s" % (GH_REPO, name), {"name": name, "value": value})
-    if ok is None:
+    cur = gh_api("GET", "/repos/%s/actions/variables/%s" % (GH_REPO, name))
+    if cur is None:
         gh_api("POST", "/repos/%s/actions/variables" % GH_REPO, {"name": name, "value": value})
+    else:
+        gh_api("PATCH", "/repos/%s/actions/variables/%s" % (GH_REPO, name),
+               {"name": name, "value": value})
 
 
 # ---------------- 主流程 ----------------
