@@ -26,7 +26,7 @@ plt.rcParams["axes.unicode_minus"] = False
 BLUE, ORANGE, GREEN = "#1F6FEB", "#F59E0B", "#10B981"
 
 
-def build(rows, start, end, outdir, tag=None):
+def build(rows, start, end, outdir, tag=None, uni=None):
     tag = tag or "%s-%s" % (start[5:].replace("-", ""), end[5:].replace("-", ""))
     rows = [r for r in rows if r["cost"] > 0]
 
@@ -243,17 +243,42 @@ def build(rows, start, end, outdir, tag=None):
     p_xlsx = os.path.join(outdir, "巨量素材数据日报_%s.xlsx" % tag)
     wb.save(p_xlsx)
 
-    md = ("**巨量素材数据日报｜{rng}**\n\n"
-          "- 总消耗：**{spend:,.2f} 元**\n"
-          "- 总转化数：**{conv:,}**\n"
-          "- 平均转化成本：**{ac:.4f} 元**\n"
-          "- 当日变现ROI：**{r1:.4f}**\n"
-          "- 7日变现ROI：**{r7:.4f}**\n"
-          "- 有消耗素材数：**{mc}**\n"
-          "- 有消耗账户数：**{acc}**\n\n"
-          "_数据已去重（同一素材按标题口径合并，剔除URL重复行）；ROI 为消耗加权口径。_").format(
-        rng="%s ~ %s" % (start, end), spend=summary["total_spend"], conv=summary["total_conv"],
-        ac=summary["avg_cost"], r1=summary["roi1"], r7=summary["roi7"],
-        mc=summary["material_count"], acc=summary["account_count"])
+    std_cost = summary["total_spend"]
+    has_uni = bool(uni) and uni.get("cost", 0) > 0.005
+    if has_uni:
+        tot = std_cost + uni["cost"]
+        tr1 = (std_cost * summary["roi1"] + uni["w0"]) / tot if tot else 0
+        tr7 = (std_cost * summary["roi7"] + uni["w7"]) / tot if tot else 0
+        md = (
+            f"**巨量素材数据日报｜{start} ~ {end}**\n\n"
+            f"■ **合计（标准投放 + 全域推广）**\n"
+            f"- 总消耗：**{tot:,.2f} 元**（标准 {std_cost:,.2f} + 全域 {uni['cost']:,.2f}）\n"
+            f"- 当日ROI：**{tr1:.4f}**　｜　7日ROI：**{tr7:.4f}**\n\n"
+            f"■ **标准投放（素材报表）**\n"
+            f"- 总消耗：**{std_cost:,.2f} 元**\n"
+            f"- 总转化数：**{summary['total_conv']:,}**\n"
+            f"- 平均转化成本：**{summary['avg_cost']:.4f} 元**\n"
+            f"- 当日变现ROI：**{summary['roi1']:.4f}**\n"
+            f"- 7日变现ROI：**{summary['roi7']:.4f}**\n"
+            f"- 有消耗素材数：**{summary['material_count']}**\n"
+            f"- 有消耗账户数：**{summary['account_count']}**\n\n"
+            f"■ **全域推广**\n"
+            f"- 消耗：**{uni['cost']:,.2f} 元**（{uni.get('accs', 1)} 个账户）\n"
+            f"- 当日ROI：**{uni['roi0']:.4f}**　｜　7日ROI：**{uni['roi7']:.4f}**\n\n"
+            f"_数据已去重（同一素材按标题口径合并，剔除URL重复行）；ROI 均为消耗加权口径；"
+            f"全域无转化口径，转化与CPA仅统计标准投放。_"
+        )
+    else:
+        md = (
+            f"**巨量素材数据日报｜{start} ~ {end}**\n\n"
+            f"- 总消耗：**{std_cost:,.2f} 元**\n"
+            f"- 总转化数：**{summary['total_conv']:,}**\n"
+            f"- 平均转化成本：**{summary['avg_cost']:.4f} 元**\n"
+            f"- 当日变现ROI：**{summary['roi1']:.4f}**\n"
+            f"- 7日变现ROI：**{summary['roi7']:.4f}**\n"
+            f"- 有消耗素材数：**{summary['material_count']}**\n"
+            f"- 有消耗账户数：**{summary['account_count']}**\n\n"
+            f"_数据已去重（同一素材按标题口径合并，剔除URL重复行）；ROI 为消耗加权口径。_"
+        )
 
     return {"summary": summary, "xlsx": p_xlsx, "trend": p_trend, "top": p_top, "markdown": md}
