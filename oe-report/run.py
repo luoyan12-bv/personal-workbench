@@ -143,10 +143,33 @@ def main():
     if not rows:
         raise RuntimeError("没有取到任何素材数据，终止（failures=%s）" % failed[:3])
 
+    # 3.5 全域推广（UNI_PROJECT_DATA，独立口径，不在素材报表内）
+    uni = None
+    uni_file = os.path.join(D, "uni_accounts.txt")
+    if os.path.exists(uni_file):
+        uaccs = [x.strip().lstrip("\ufeff") for x in
+                 open(uni_file, encoding="utf-8-sig") if x.strip() and not x.strip().startswith("#")]
+        log("全域账户 %d 个" % len(uaccs))
+        uc, uw0, uw7 = 0.0, 0.0, 0.0
+        for adv in uaccs:
+            try:
+                for r in oe.uni_daily(adv, start, end):
+                    uc += r["cost"]
+                    uw0 += r["cost"] * r["roi0"]
+                    uw7 += r["cost"] * r["roi7"]
+            except Exception as e:
+                log("UNI FAIL %s %s" % (adv, str(e)[:90]))
+        if uc > 0.005:
+            uni = {"cost": uc, "w0": uw0, "w7": uw7, "roi0": uw0 / uc,
+                   "roi7": uw7 / uc, "accs": len(uaccs)}
+            log("全域汇总 消耗=%.2f 当日ROI=%.4f 7日ROI=%.4f" % (uc, uni["roi0"], uni["roi7"]))
+        else:
+            log("全域账户无消耗，按无全域处理")
+
     # 4. 出报表
     outdir = os.path.join(D, "out")
     os.makedirs(outdir, exist_ok=True)
-    res = make_report.build(rows, start, end, outdir)
+    res = make_report.build(rows, start, end, outdir, uni=uni)
     s = res["summary"]
     log("汇总 消耗=%.2f 转化=%d 当日ROI=%.4f 7日ROI=%.4f 素材=%d 账户=%d"
         % (s["total_spend"], s["total_conv"], s["roi1"], s["roi7"],
@@ -155,8 +178,10 @@ def main():
     # 5. 发飞书
     if os.environ.get("SKIP_SEND") == "1":
         log("SKIP_SEND=1，跳过飞书发送（仅验证取数与出表）")
+        log("MARKDOWN 预览:\n" + res["markdown"])
         print(json.dumps({"ok": True, "range": [start, end], "sent": 0,
                           "total_spend": s["total_spend"], "total_conv": s["total_conv"],
+                          "uni_cost": round(uni["cost"], 2) if uni else 0,
                           "mats": s["material_count"], "accs": s["account_count"]},
                          ensure_ascii=False))
         return 0
@@ -175,7 +200,8 @@ def main():
         log("去重标记已写：OE_LAST_RUN=%s" % today_bj)
 
     print(json.dumps({"ok": True, "range": [start, end],
-                      "total_spend": s["total_spend"], "total_conv": s["total_conv"]},
+                      "total_spend": s["total_spend"], "total_conv": s["total_conv"],
+                      "uni_cost": round(uni["cost"], 2) if uni else 0},
                      ensure_ascii=False))
     return 0
 
