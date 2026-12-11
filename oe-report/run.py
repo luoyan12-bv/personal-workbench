@@ -205,10 +205,9 @@ def main():
     fs = Feishu({"feishu_app_id": os.environ["FEISHU_APP_ID"],
                  "feishu_app_secret": os.environ["FEISHU_APP_SECRET"],
                  "chat_id": os.environ["FEISHU_CHAT_ID"]})
-    fs.send_text(res["text"]); log("汇总文本已发")
     fs.send_image(res["kpi"]); log("KPI 卡片图已发")
     fs.send_image(res["trend"]); log("月度趋势图已发")
-    fs.send_image(res["top"]); log("Top10 图已发")
+    fs.send_image(res["top"]); log("Top10 单元图已发")
 
     # 6. 记录去重标记
     if GH_REPO and GH_PAT:
