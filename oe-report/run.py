@@ -24,7 +24,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from oe_api import OceanEngine, clean_rows
-import make_report
+import month_report
 from feishu import Feishu
 
 D = os.path.dirname(os.path.abspath(__file__))
@@ -113,8 +113,8 @@ def set_last_run(value):
 def main():
     today_bj = bj_now().strftime("%Y-%m-%d")
     end = (bj_now().date() - datetime.timedelta(days=1)).isoformat()
-    start = (datetime.date.fromisoformat(end) - datetime.timedelta(days=6)).isoformat()
-    log("目标区间 %s ~ %s（北京时间）" % (start, end))
+    start = datetime.date.fromisoformat(end).replace(day=1).isoformat()
+    log("本月区间 %s ~ %s（北京时间，昨日=%s）" % (start, end, end))
 
     # 1. 去重
     if GH_REPO and GH_PAT and not FORCE:
@@ -161,63 +161,63 @@ def main():
         raise RuntimeError("没有取到任何素材数据，终止（failures=%s）" % failed[:3])
 
     # 3.5 全域推广（UNI_PROJECT_DATA，独立口径，不在素材报表内）
-    uni = None
+    uni_rows, uaccs = [], []
     uni_file = os.path.join(D, "uni_accounts.txt")
     if os.path.exists(uni_file):
         uaccs = [x.strip().lstrip("\ufeff") for x in
                  open(uni_file, encoding="utf-8-sig") if x.strip() and not x.strip().startswith("#")]
         log("全域账户 %d 个" % len(uaccs))
-        uc, uw0, uw7 = 0.0, 0.0, 0.0
         for adv in uaccs:
             try:
                 for r in oe.uni_daily(adv, start, end):
-                    uc += r["cost"]
-                    uw0 += r["cost"] * r["roi0"]
-                    uw7 += r["cost"] * r["roi7"]
+                    r["adv"] = adv
+                    uni_rows.append(r)
             except Exception as e:
                 log("UNI FAIL %s %s" % (adv, str(e)[:90]))
-        if uc > 0.005:
-            uni = {"cost": uc, "w0": uw0, "w7": uw7, "roi0": uw0 / uc,
-                   "roi7": uw7 / uc, "accs": len(uaccs)}
-            log("全域汇总 消耗=%.2f 当日ROI=%.4f 7日ROI=%.4f" % (uc, uni["roi0"], uni["roi7"]))
-        else:
-            log("全域账户无消耗，按无全域处理")
+        uc = sum(r["cost"] for r in uni_rows)
+        log("全域汇总 消耗=%.2f" % uc)
 
-    # 4. 出报表
+    # 4. 出报表（本月累计 + 昨日单日，含全域拆分）
     outdir = os.path.join(D, "out")
     os.makedirs(outdir, exist_ok=True)
-    res = make_report.build(rows, start, end, outdir, uni=uni)
-    s = res["summary"]
-    log("汇总 消耗=%.2f 转化=%d 当日ROI=%.4f 7日ROI=%.4f 素材=%d 账户=%d"
-        % (s["total_spend"], s["total_conv"], s["roi1"], s["roi7"],
-           s["material_count"], s["account_count"]))
+    res = month_report.build(rows, uni_rows, uaccs, start, end, end, outdir,
+                             len({r["adv"] for r in rows}))
+    d = res["data"]
+    log("本月 消耗=%.2f（标准 %.2f + 全域 %.2f）当日ROI=%.4f 7日ROI=%.4f"
+        % (d["month"]["cost"], d["month"]["std"], d["month"]["uni"],
+           d["month"]["roi0"], d["month"]["roi7"]))
+    log("昨日 消耗=%.2f（标准 %.2f + 全域 %.2f）当日ROI=%.4f 7日ROI=%.4f"
+        % (d["yday"]["cost"], d["yday"]["std"], d["yday"]["uni"],
+           d["yday"]["roi0"], d["yday"]["roi7"]))
 
     # 5. 发飞书
     if os.environ.get("SKIP_SEND") == "1":
-        log("SKIP_SEND=1，跳过飞书发送（仅验证取数与出表）")
-        log("MARKDOWN 预览:\n" + res["markdown"])
+        log("SKIP_SEND=1，跳过飞书发送（仅验证取数与出图）")
+        log("文本预览:\n" + res["text"])
+        log("图片: %s | %s | %s" % (res["kpi"], res["trend"], res["top"]))
         print(json.dumps({"ok": True, "range": [start, end], "sent": 0,
-                          "total_spend": s["total_spend"], "total_conv": s["total_conv"],
-                          "uni_cost": round(uni["cost"], 2) if uni else 0,
-                          "mats": s["material_count"], "accs": s["account_count"]},
+                          "month_cost": round(d["month"]["cost"], 2),
+                          "yday_cost": round(d["yday"]["cost"], 2),
+                          "uni_cost": round(d["month"]["uni"], 2)},
                          ensure_ascii=False))
         return 0
 
     fs = Feishu({"feishu_app_id": os.environ["FEISHU_APP_ID"],
                  "feishu_app_secret": os.environ["FEISHU_APP_SECRET"],
                  "chat_id": os.environ["FEISHU_CHAT_ID"]})
-    fs.send_text(res["markdown"]); log("汇总文本已发")
-    fs.send_image(res["trend"]); log("趋势图已发")
+    fs.send_text(res["text"]); log("汇总文本已发")
+    fs.send_image(res["kpi"]); log("KPI 卡片图已发")
+    fs.send_image(res["trend"]); log("月度趋势图已发")
     fs.send_image(res["top"]); log("Top10 图已发")
-    fs.send_file(res["xlsx"]); log("xlsx 已发")
 
     # 6. 记录去重标记
     if GH_REPO and GH_PAT:
         set_last_run(today_bj)
 
     print(json.dumps({"ok": True, "range": [start, end],
-                      "total_spend": s["total_spend"], "total_conv": s["total_conv"],
-                      "uni_cost": round(uni["cost"], 2) if uni else 0},
+                      "month_cost": round(d["month"]["cost"], 2),
+                      "yday_cost": round(d["yday"]["cost"], 2),
+                      "uni_cost": round(d["month"]["uni"], 2)},
                      ensure_ascii=False))
     return 0
 
