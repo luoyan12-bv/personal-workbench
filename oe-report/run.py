@@ -78,18 +78,35 @@ def update_secret(name, value):
     })
 
 
-def get_var(name):
-    v = gh_api("GET", "/repos/%s/actions/variables/%s" % (GH_REPO, name))
-    return (v or {}).get("value")
+# 去重状态存在仓库文件里（actions/variables 接口需要额外权限，PAT 没有会 404 导致整个 job 失败）
+STATE_PATH = "oe-report/state/last_run.txt"
 
 
-def set_var(name, value):
-    cur = gh_api("GET", "/repos/%s/actions/variables/%s" % (GH_REPO, name))
-    if cur is None:
-        gh_api("POST", "/repos/%s/actions/variables" % GH_REPO, {"name": name, "value": value})
-    else:
-        gh_api("PATCH", "/repos/%s/actions/variables/%s" % (GH_REPO, name),
-               {"name": name, "value": value})
+def get_last_run():
+    try:
+        r = gh_api("GET", "/repos/%s/contents/%s" % (GH_REPO, STATE_PATH))
+        if not r or not r.get("content"):
+            return None
+        return base64.b64decode(r["content"]).decode("utf-8").strip()
+    except Exception as e:
+        log("读去重标记失败（按未发处理）: %s" % str(e)[:90])
+        return None
+
+
+def set_last_run(value):
+    try:
+        r = gh_api("GET", "/repos/%s/contents/%s" % (GH_REPO, STATE_PATH))
+        payload = {
+            "message": "chore(state): 记录日报运行日期 " + value,
+            "content": base64.b64encode((value + "\n").encode("utf-8")).decode(),
+            "branch": "main",
+        }
+        if r and r.get("sha"):
+            payload["sha"] = r["sha"]
+        gh_api("PUT", "/repos/%s/contents/%s" % (GH_REPO, STATE_PATH), payload)
+        log("去重标记已写: " + value)
+    except Exception as e:
+        log("写去重标记失败（不影响已发送的日报）: %s" % str(e)[:90])
 
 
 # ---------------- 主流程 ----------------
@@ -101,7 +118,7 @@ def main():
 
     # 1. 去重
     if GH_REPO and GH_PAT and not FORCE:
-        last = get_var("OE_LAST_RUN")
+        last = get_last_run()
         if last == today_bj:
             log("今天（%s）已推送过，跳过。需要重发请手动触发并勾选 force。" % today_bj)
             return 0
@@ -196,8 +213,7 @@ def main():
 
     # 6. 记录去重标记
     if GH_REPO and GH_PAT:
-        set_var("OE_LAST_RUN", today_bj)
-        log("去重标记已写：OE_LAST_RUN=%s" % today_bj)
+        set_last_run(today_bj)
 
     print(json.dumps({"ok": True, "range": [start, end],
                       "total_spend": s["total_spend"], "total_conv": s["total_conv"],
