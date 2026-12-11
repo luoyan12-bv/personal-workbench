@@ -71,17 +71,17 @@ def days_between(start, end):
 # ---------------- 图 1：KPI 双卡片 ----------------
 def draw_kpi(data, outdir):
     _font()
-    fig = plt.figure(figsize=(12.8, 7.4), dpi=180)
+    fig = plt.figure(figsize=(12.8, 8.8), dpi=180)
     fig.patch.set_facecolor("#f1f5f9")
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
 
-    ax.text(5, 94, "巨量素材数据总览", fontsize=25, weight="bold", color="#0f172a")
-    ax.text(5, 88.8, "标准投放 %d 个账户 + 全域推广 %d 个账户（%s）"
-            % (data["std_accs"], data["uni_accs"], "、".join(data["uni_ids"]) or "-"),
-            fontsize=11, color="#64748b")
+    ax.text(5, 95.5, "巨量素材数据总览", fontsize=26, weight="bold", color="#0f172a")
+    ax.text(5, 90.3, "%s ~ %s　｜　标准投放 %d 个账户 + 全域推广 %d 个账户"
+            % (data["start"], data["end"][5:], data["std_accs"], data["uni_accs"]),
+            fontsize=12, color="#64748b")
 
     cards = []
     for tag, title, color in (("month", data["month_title"], "#1d4ed8"),
@@ -98,21 +98,36 @@ def draw_kpi(data, outdir):
 
     for idx, (title, color, sub, items) in enumerate(cards):
         x0 = 4.5 + idx * 47
-        w, h, y0 = 44, 68, 10
+        w, h, y0 = 44, 52, 30
         ax.add_patch(FancyBboxPatch((x0, y0), w, h, boxstyle="round,pad=0.6,rounding_size=1.6",
                                     linewidth=0, facecolor="white", zorder=1))
-        ax.add_patch(FancyBboxPatch((x0, y0 + h - 13), w, 13,
+        ax.add_patch(FancyBboxPatch((x0, y0 + h - 11), w, 11,
                                     boxstyle="round,pad=0.6,rounding_size=1.6",
                                     linewidth=0, facecolor=color, zorder=2, alpha=0.10))
-        ax.text(x0 + 2.0, y0 + h - 5.0, title, fontsize=13.5, weight="bold", color=color, zorder=3)
-        ax.text(x0 + 2.0, y0 + h - 10.6, sub, fontsize=9.2, color="#94a3b8", zorder=3)
+        ax.text(x0 + 2.0, y0 + h - 4.4, title, fontsize=13.5, weight="bold", color=color, zorder=3)
+        ax.text(x0 + 2.0, y0 + h - 9.0, sub, fontsize=9.0, color="#94a3b8", zorder=3)
         for i, (label, value) in enumerate(items):
-            yy = y0 + h - 21.0 - i * 9.6
-            ax.text(x0 + 3.0, yy + 0.9, label, fontsize=11, color="#64748b", zorder=3)
-            ax.text(x0 + 3.0, yy - 3.3, value, fontsize=20.5, weight="bold",
+            yy = y0 + h - 16.4 - i * 7.4
+            ax.text(x0 + 3.0, yy + 0.7, label, fontsize=9.6, color="#64748b", zorder=3)
+            ax.text(x0 + 3.0, yy - 2.6, value, fontsize=16.5, weight="bold",
                     color="#0f172a", zorder=3)
 
-    ax.text(4.5, 4.2,
+    # 全域推广条
+    u = data["uni"]
+    ax.add_patch(FancyBboxPatch((4.5, 10.5), 91, 16,
+                                boxstyle="round,pad=0.6,rounding_size=1.6",
+                                linewidth=0, facecolor="#ecfdf5", zorder=1))
+    ax.text(7.0, 22.4, "全域推广", fontsize=12.5, weight="bold", color="#0f766e", zorder=3)
+    ax.text(19.0, 22.3, "账户 %s" % "、".join(u["ids"]), fontsize=10.2,
+            color="#0f766e", zorder=3)
+    ax.text(7.0, 18.2, "本月累计 %s 元　｜　当日ROI %.2f　｜　7日ROI %.2f"
+            % (format(u["cost"], ",.2f"), u["roi0"], u["roi7"]),
+            fontsize=12.2, weight="bold", color="#0f172a", zorder=3)
+    ax.text(7.0, 13.8, "昨日单日 %s 元　｜　本月其余 %d 天合计 %s 元　｜　每周一自动巡检全组织"
+            % (format(u["yday"], ",.2f"), u["rest_days"], format(u["rest"], ",.2f")),
+            fontsize=10.0, color="#475569", zorder=3)
+
+    ax.text(4.5, 5.4,
             "口径：ROI 按消耗加权合并（全域用全域当日/7日ROI）；转化与CPA仅素材报表口径，全域无转化口径；单位：元",
             fontsize=9.2, color="#94a3b8")
 
@@ -278,6 +293,7 @@ def build(rows, uni_rows, uni_ids, start, end, yday, outdir, std_accs):
         days.append({"date": d, "std": s["cost"], "uni": u["cost"], "cost": c["cost"],
                      "roi0": c["roi0"], "roi7": c["roi7"]})
 
+    rest_cost = sum(r["cost"] for r in rest_uni)
     data = {
         "start": start, "end": end,
         "month_title": "本月累计  %s ~ %s" % (start, end[5:]),
@@ -290,14 +306,16 @@ def build(rows, uni_rows, uni_ids, start, end, yday, outdir, std_accs):
                  "conv": y_std["conv"], "cpa": y_std["cpa"]},
         "uni_ids": uni_ids, "uni_accs": len(uni_ids), "std_accs": std_accs,
         "days": days,
+        "uni": {"ids": uni_ids, "cost": m_uni["cost"], "roi0": m_uni["roi0"],
+                "roi7": m_uni["roi7"], "yday": y_uni_a["cost"], "rest": rest_cost,
+                "rest_days": max(len(days_between(start, end)) - 1, 0)},
     }
     for k in ("month", "yday"):
         data[k]["cost"] = data[k]["cost"]
     data["month"]["conv"] = m_std["conv"]
     data["yday"]["conv"] = y_std["conv"]
 
-    # 文字
-    rest_cost = sum(r["cost"] for r in rest_uni)
+    # 文字（仅供日志/预览，飞书侧只发图片）
     text = "\n".join([
         "【巨量素材数据 · %s ~ %s｜已并入全域推广】" % (start, end[5:]),
         "",
