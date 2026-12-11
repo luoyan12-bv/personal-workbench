@@ -10,7 +10,7 @@ import urllib.request
 
 BASE = "https://api.oceanengine.com/open_api"
 
-DIMS = ["stat_time_day", "ad_platform_material_content"]
+DIMS = ["stat_time_day", "ad_platform_material_content", "cdp_promotion_name"]
 METS = ["stat_cost", "convert_cnt", "conversion_cost",
         "attribution_micro_game_0d_roi", "attribution_micro_game_7d_roi"]
 
@@ -174,6 +174,7 @@ def clean_rows(raw_rows, advertiser_id):
 
         out.append({"date": (dims.get("stat_time_day") or "")[:10],
                     "adv": str(advertiser_id), "title": title,
+                    "promo": (dims.get("cdp_promotion_name") or "").strip(),
                     "cost": f(m.get("stat_cost")), "conv": f(m.get("convert_cnt")),
                     "roi0": f(m.get("attribution_micro_game_0d_roi")),
                     "roi7": f(m.get("attribution_micro_game_7d_roi"))})
