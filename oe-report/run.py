@@ -47,6 +47,25 @@ def log(msg):
     print("[%s] %s" % (bj_now().strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
 
 
+def wait_until_send_time(hour=9, minute=30, max_hours=6.0):
+    """GitHub 的 schedule 经常延迟数小时，这里提前触发、等到 09:30 再发。
+    当前时间已过目标时刻（延迟太久）则立即发；距离超过 max_hours 则不等待。
+    """
+    now = bj_now()
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if now >= target:
+        log("当前 %s 已过 %02d:%02d，立即发送" % (now.strftime("%H:%M"), hour, minute))
+        return
+    secs = int((target - now).total_seconds())
+    if secs > max_hours * 3600:
+        log("距 %02d:%02d 还有 %.1f 小时，超过等待上限 %.0f 小时，不等待"
+            % (hour, minute, secs / 3600.0, max_hours))
+        return
+    log("等待至 %02d:%02d（还有 %.0f 分钟）" % (hour, minute, secs / 60.0))
+    time.sleep(secs)
+    log("已到 %02d:%02d，开始取数" % (hour, minute))
+
+
 # ---------------- GitHub 辅助 ----------------
 def gh_api(method, path, payload=None):
     url = "https://api.github.com" + path
@@ -125,7 +144,11 @@ def main():
     elif FORCE:
         log("FORCE_PUSH=1，跳过去重")
 
-    # 2. 换 token
+    # 2. 定时触发时，若还没到 09:30 就等到 09:30 再发（抵消 GitHub 调度延迟）
+    if os.environ.get("WAIT_SEND") == "1" and os.environ.get("SKIP_SEND") != "1":
+        wait_until_send_time(9, 30)
+
+    # 3. 换 token
     oe = OceanEngine(os.environ["OE_APP_ID"], os.environ["OE_APP_SECRET"],
                      os.environ["OE_REFRESH_TOKEN"])
     oe.refresh()
