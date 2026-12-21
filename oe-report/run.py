@@ -24,6 +24,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from oe_api import OceanEngine, clean_rows
+import auto_scan
 import month_report
 from feishu import Feishu
 
@@ -166,6 +167,21 @@ def main():
     accs = [x.strip().lstrip("\ufeff") for x in
             open(os.path.join(D, "accounts.txt"), encoding="utf-8-sig") if x.strip()]
     log("白名单账户 %d 个" % len(accs))
+
+    uni_file = os.path.join(D, "uni_accounts.txt")
+    uaccs = []
+    if os.path.exists(uni_file):
+        uaccs = [x.strip().lstrip("\ufeff") for x in
+                 open(uni_file, encoding="utf-8-sig") if x.strip() and not x.strip().startswith("#")]
+
+    # 3.0 每日自动巡检：全量扫描 EBP 组织账户，把「有消耗但不在名单」的账户自动补进来
+    #     （标准投放查 BASIC_DATA，全域推广查 UNI_PROJECT_DATA；新增会自动提交回仓库，当次生效）
+    if os.environ.get("AUTO_SCAN", "1") == "1":
+        try:
+            accs, uaccs = auto_scan.discover(oe, start, end, accs, uaccs)
+            log("自动巡检后：标准名单 %d 个｜全域名单 %d 个" % (len(accs), len(uaccs)))
+        except Exception as e:
+            log("自动巡检失败（继续用现有名单出报表）: %s" % str(e)[:120])
     rows = []
     ok, failed = 0, []
     t0 = time.time()
@@ -184,11 +200,8 @@ def main():
         raise RuntimeError("没有取到任何素材数据，终止（failures=%s）" % failed[:3])
 
     # 3.5 全域推广（UNI_PROJECT_DATA，独立口径，不在素材报表内）
-    uni_rows, uaccs = [], []
-    uni_file = os.path.join(D, "uni_accounts.txt")
-    if os.path.exists(uni_file):
-        uaccs = [x.strip().lstrip("\ufeff") for x in
-                 open(uni_file, encoding="utf-8-sig") if x.strip() and not x.strip().startswith("#")]
+    uni_rows = []
+    if uaccs:
         log("全域账户 %d 个" % len(uaccs))
         for adv in uaccs:
             try:
