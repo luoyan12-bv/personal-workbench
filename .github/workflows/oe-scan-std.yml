@@ -1,0 +1,47 @@
+name: 标准投放全账户核对（手动）
+
+# 只读核对：拉 EBP 组织全部账户，逐个查 BASIC_DATA 消耗，检查白名单是否漏账户
+# 不发送任何飞书消息
+
+on:
+  workflow_dispatch:
+
+jobs:
+  scanstd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q pynacl
+
+      - name: 执行全账户核对
+        env:
+          OE_APP_ID: ${{ secrets.OE_APP_ID }}
+          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
+          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+          SCAN_WORKERS: "5"
+        run: python oe-report/scan_std.py
+
+      - name: 上传核对明细
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oe-scan-std-${{ github.run_id }}
+          path: oe-report/out/scan_std_accounts.csv
+          retention-days: 14
+          if-no-files-found: ignore
