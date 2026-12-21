@@ -1,0 +1,32 @@
+name: 大额消耗单元排查（手动）
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debugtop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: python -m pip install -q pynacl
+
+      - name: 跑排查脚本
+        env:
+          OE_APP_ID: ${{ secrets.OE_APP_ID }}
+          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
+          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+        run: python oe-report/debug_top.py
