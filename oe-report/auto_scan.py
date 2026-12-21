@@ -135,7 +135,8 @@ def discover(oe, start, end, std_list, uni_list):
                     break
                 except Exception as e:
                     last = str(e)[:90]
-                    time.sleep(1.0 * (attempt + 1))
+                    # 40130=投放账户频控限额，等久一点再试
+                    time.sleep(6.0 * (attempt + 1) if "40130" in last else 1.0 * (attempt + 1))
             if ok:
                 with lock:
                     if st is not None and st > 0.005:
@@ -146,13 +147,12 @@ def discover(oe, start, end, std_list, uni_list):
                         log("[自动巡检] 新增全域账户 %s %s %.2f" % (adv, name, ut))
             else:
                 with lock:
-                    if len(errs) < 20:
-                        errs.append("%s:%s" % (adv, last))
+                    errs.append((adv, name, last))
             with lock:
                 cnt[0] += 1
                 if cnt[0] % 500 == 0:
-                    log("  [自动巡检] %d/%d 新增标准=%d 新增全域=%d %.0fs"
-                        % (cnt[0], len(todo), len(new_std), len(new_uni), time.time() - t0))
+                    log("  [自动巡检] %d/%d 新增标准=%d 新增全域=%d 失败=%d %.0fs"
+                        % (cnt[0], len(todo), len(new_std), len(new_uni), len(errs), time.time() - t0))
             time.sleep(0.35)
 
     ths = [threading.Thread(target=worker) for _ in range(WORKERS)]
@@ -161,10 +161,36 @@ def discover(oe, start, end, std_list, uni_list):
     for t in ths:
         t.join()
 
-    log("[自动巡检] 完成 %d/%d，新增标准 %d 个，新增全域 %d 个，失败 %d 个，用时 %.0fs"
+    log("[自动巡检] 第一轮完成 %d/%d，新增标准 %d 个，新增全域 %d 个，失败 %d 个，用时 %.0fs"
         % (cnt[0], len(todo), len(new_std), len(new_uni), len(errs), time.time() - t0))
+
+    # 第二轮：失败的账户单线程慢速重试（多为 40130 频控/瞬时超时）
+    still = []
     if errs:
-        log("[自动巡检] 失败示例: %s" % errs[:5])
+        log("[自动巡检] 第二轮慢速重试 %d 个" % len(errs))
+        for adv, name, last in errs:
+            ok = False
+            for attempt in range(3):
+                try:
+                    st, ut = one(adv, name)
+                    ok = True
+                    break
+                except Exception as e:
+                    last = str(e)[:90]
+                    time.sleep(8.0 * (attempt + 1))
+            if ok:
+                if st is not None and st > 0.005:
+                    new_std[adv] = (name, round(st, 2))
+                    log("[自动巡检] 新增标准账户 %s %s %.2f" % (adv, name, st))
+                if ut is not None and ut > 0.005:
+                    new_uni[adv] = (name, round(ut, 2))
+                    log("[自动巡检] 新增全域账户 %s %s %.2f" % (adv, name, ut))
+            else:
+                still.append("%s:%s" % (adv, last))
+            time.sleep(1.2)
+        log("[自动巡检] 第二轮结束，仍失败 %d 个" % len(still))
+        if still:
+            log("[自动巡检] 仍失败示例: %s" % still[:5])
 
     added_std = sorted(a for a in new_std if a not in std_set)
     added_uni = sorted(a for a in new_uni if a not in uni_set)
