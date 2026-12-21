@@ -66,6 +66,7 @@ jobs:
           FORCE_PUSH: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
           SKIP_SEND: ${{ github.event.inputs.skip_send == 'true' && '1' || '0' }}
           WAIT_SEND: "0"
+          AUTO_SCAN: "1"   # 每天出报表前全量巡检组织账户，有新消耗账户自动补名单
         run: python oe-report/run.py
 
       - name: 上传日报产物
