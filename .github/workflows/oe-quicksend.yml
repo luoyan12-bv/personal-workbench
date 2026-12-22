@@ -1,0 +1,53 @@
+name: 巨量素材日报 · 快速发送（手动，不巡检）
+
+# 用途：主流程卡住/漏触发时的手动快速通道 —— 直接用现有名单取数出图发群（约 5 分钟）
+on:
+  workflow_dispatch:
+
+jobs:
+  quicksend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖与中文字体
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk tzdata >/dev/null 2>&1 || true
+          python -m pip install -q --upgrade pip
+          python -m pip install -q matplotlib openpyxl pynacl
+
+      - name: 生成日报并推送飞书（跳过巡检）
+        env:
+          OE_APP_ID: ${{ secrets.OE_APP_ID }}
+          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
+          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+          FORCE_PUSH: "1"
+          SKIP_SEND: "0"
+          WAIT_SEND: "0"
+          AUTO_SCAN: "0"
+        run: python oe-report/run.py
+
+      - name: 上传日报产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oe-quicksend-${{ github.run_id }}
+          path: oe-report/out/
+          retention-days: 30
+          if-no-files-found: ignore
