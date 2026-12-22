@@ -4,16 +4,14 @@ name: 巨量素材日报 · 每日 09:30（北京）
 # 跑在 GitHub 云服务器上，本机关机不影响。
 # GitHub 的 schedule 是尽力而为，实测可能延迟，所以配了 12:00 兜底 + 脚本内按日去重。
 #
-# 全域推广是独立口径（UNI_PROJECT_DATA），不在素材报表里：
-#   - 每日任务只查 oe-report/uni_accounts.txt 里登记的账户（很快）
-#   - 每周一 04:00 由 uni-scan 任务全量巡检组织账户，发现新的全域账户自动追加进该文件
+# 巨量账户巡检由独立工作流 oe-scan.yml 每天 02:00（北京）提前完成，
+# 本工作流只做「取数出图发群」，约 6 分钟跑完。
 
 on:
   schedule:
     - cron: "0 20 * * *"  # UTC 20:00 = 北京 04:00（主触发：凌晨跑完直接发，早上起来就能看）
     - cron: "30 1 * * *"  # UTC 01:30 = 北京 09:30（备用，当天已发则自动跳过）
     - cron: "0 4 * * *"   # UTC 04:00 = 北京 12:00（兜底，已推送则自动跳过）
-    - cron: "0 21 * * 0"  # UTC 周日 21:00 = 北京周一 05:00（全域账户巡检）
   workflow_dispatch:
     inputs:
       force:
@@ -31,7 +29,6 @@ concurrency:
 
 jobs:
   daily:
-    if: github.event_name != 'schedule' || github.event.schedule != '0 21 * * 0'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -66,7 +63,7 @@ jobs:
           FORCE_PUSH: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
           SKIP_SEND: ${{ github.event.inputs.skip_send == 'true' && '1' || '0' }}
           WAIT_SEND: "0"
-          AUTO_SCAN: "1"   # 每天出报表前全量巡检组织账户，有新消耗账户自动补名单
+          AUTO_SCAN: "0"   # 巡检已由 oe-scan.yml 每天 02:00 单独完成，日报直接按最新名单取数（避免拖慢）
         run: python oe-report/run.py
 
       - name: 上传日报产物
@@ -77,34 +74,3 @@ jobs:
           path: oe-report/out/
           retention-days: 30
           if-no-files-found: ignore
-
-  # 每周巡检全域账户（周一 04:00 北京）：全量扫 EBP 组织，把有消耗的账户写进 uni_accounts.txt
-  uni-scan:
-    if: github.event_name == 'schedule' && github.event.schedule == '0 21 * * 0'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    permissions:
-      contents: read
-
-    steps:
-      - name: 检出仓库
-        uses: actions/checkout@v4
-
-      - name: 准备 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 安装依赖
-        run: |
-          python -m pip install -q --upgrade pip
-          python -m pip install -q pynacl
-
-      - name: 巡检全域账户
-        env:
-          OE_APP_ID: ${{ secrets.OE_APP_ID }}
-          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
-          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
-          GH_PAT: ${{ secrets.GH_PAT }}
-          GH_REPO: ${{ github.repository }}
-        run: python oe-report/uni_scan.py
