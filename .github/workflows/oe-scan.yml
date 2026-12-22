@@ -1,0 +1,45 @@
+name: 巨量账户巡检 · 每日 02:00（北京）
+
+# 每天凌晨 02:00（北京）扫一遍 EBP 组织全部账户，把「有消耗但不在名单」的账户补进
+# accounts.txt（标准投放）/ uni_accounts.txt（全域推广，周一做），
+# 保证 04:00 的日报按最新名单出数、不漏账户。本机无需开机。
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # UTC 18:00 = 北京 02:00
+  workflow_dispatch:
+
+concurrency:
+  group: oe-account-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q pynacl
+
+      - name: 扫全组织账户并补名单
+        env:
+          OE_APP_ID: ${{ secrets.OE_APP_ID }}
+          OE_APP_SECRET: ${{ secrets.OE_APP_SECRET }}
+          OE_REFRESH_TOKEN: ${{ secrets.OE_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+          SCAN_WORKERS: "5"
+        run: python oe-report/daily_scan.py
